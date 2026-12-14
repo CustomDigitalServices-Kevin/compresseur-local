@@ -1,5 +1,7 @@
 # Compresseur local
 
+Comment fonctionne l'outil : [article en français](https://www.custom-digital-services.com/blog/compresser-pdf-images-webassembly-navigateur/?utm_source=github&utm_medium=readme&utm_campaign=compresseur-local) · How it works: [English article](https://www.custom-digital-services.com/en-us/blog/compresser-pdf-images-webassembly-navigateur/?utm_source=github&utm_medium=readme&utm_campaign=compresseur-local)
+
 Compress images, PDF and Office files **100% in your browser**. Your files never leave your device. No upload, no server, no account. GDPR-friendly by design.
 
 Compressez images, PDF et fichiers Office **100% dans votre navigateur**. Vos fichiers ne quittent jamais votre appareil. Aucun envoi, aucun serveur, aucun compte.
