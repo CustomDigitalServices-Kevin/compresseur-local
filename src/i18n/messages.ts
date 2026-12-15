@@ -28,6 +28,10 @@ const fr = {
   "queue.globalLevelLabel": "Niveau pour tous les fichiers",
   "queue.downloadAllZip": "Tout télécharger (ZIP)",
   "queue.zipWorking": "Préparation du ZIP...",
+  "queue.zipWaiting": "Le ZIP sera disponible quand tous les résultats sélectionnés seront prêts.",
+  "queue.zipUnavailable":
+    "Pour télécharger le ZIP, choisissez un autre niveau ou retirez les fichiers en échec.",
+  "queue.zipMissing": "Fichiers absents du ZIP",
   "queue.clear": "Vider la liste",
   "queue.customBadge": "réglages personnalisés",
 
@@ -63,26 +67,33 @@ const fr = {
     "Le moteur de compression pour ce format n'est pas encore disponible dans cette version.",
   "error.corrupted-file": "Fichier illisible ou corrompu.",
   "error.password-protected": "Fichier protégé par mot de passe, compression impossible.",
+  "error.animated-image":
+    "Les images animées ne sont pas prises en charge. La compression supprimerait l'animation.",
+  "error.resize-unavailable":
+    "Impossible de redimensionner cette image en conservant son format d'origine. Réessayez en ligne ou choisissez un autre format de sortie.",
+  "error.output-format-unavailable":
+    "L'encodeur du format choisi est indisponible. Réessayez en ligne ou choisissez un autre format de sortie.",
   "error.file-too-large": "Fichier trop volumineux pour être traité dans le navigateur.",
   "error.cancelled": "Compression annulée.",
   "error.internal-error": "Erreur interne pendant la compression. Réessayez avec ce fichier.",
 
   "advanced.title": "Réglages avancés",
   "advanced.note":
-    "Ces réglages remplacent les valeurs du niveau choisi pour tous les fichiers. Laissez un champ vide pour garder la valeur du niveau.",
+    "Ces réglages remplacent les valeurs du niveau choisi. Le format de sortie concerne uniquement les images individuelles. Laissez un champ vide pour garder la valeur du niveau.",
   "advanced.quality": "Qualité image (1 à 100)",
   "advanced.maxDimension": "Dimension maximale (pixels)",
   "advanced.format": "Format de sortie des images",
+  "advanced.formatAuto": "Automatique (selon le niveau)",
   "advanced.formatKeep": "Conserver le format d'origine",
   "advanced.apply": "Appliquer et réestimer",
   "advanced.reset": "Réinitialiser",
 
   "trust.gdpr.title": "Conforme RGPD par design",
   "trust.gdpr.body":
-    "Aucune donnée ne transite : la compression s'exécute dans votre navigateur et la politique de sécurité bloque tout envoi.",
+    "La compression s'exécute dans votre navigateur. Seuls les moteurs nécessaires sont téléchargés. Vos fichiers restent sur votre appareil.",
   "trust.offline.title": "Fonctionne hors ligne",
   "trust.offline.body":
-    "Après le premier chargement, compressez en avion : les moteurs sont mis en cache sur votre appareil.",
+    "Pour traiter des PDF hors ligne, attendez que le service worker actif contrôle la page, puis compressez un premier PDF en ligne.",
   "trust.opensource.title": "Open source (MIT)",
   "trust.opensource.body":
     "Code auditable sur GitHub. Aucun tracker, aucun cookie, aucune inscription.",
@@ -94,7 +105,7 @@ const fr = {
     "Ce compresseur fonctionne entièrement dans votre navigateur, avec WebAssembly et les API web natives. Aucun fichier n'est jamais envoyé à un serveur, y compris le nôtre.",
   "privacy.local.title": "Compression et estimation 100% locales",
   "privacy.local.body":
-    "L'estimation du gain et la compression s'exécutent dans un Web Worker de votre navigateur. Le code de l'application est chargé une seule fois, puis l'outil fonctionne hors ligne : vos documents ne transitent jamais sur le réseau.",
+    "Vos documents restent sur votre appareil. Pour mettre le moteur PDF en cache, attendez que le service worker actif contrôle la page, puis compressez un premier PDF en ligne.",
   "privacy.comparison.title": "Contrairement aux compresseurs en ligne",
   "privacy.comparison.body":
     "Les services cloud téléversent vos documents sur des serveurs tiers, même s'ils annoncent les supprimer après quelques heures. Pour un document sensible (juridique, comptable, médical, RH), le fichier a tout de même quitté votre appareil. Ici, ce risque n'existe pas : il n'y a rien à téléverser.",
@@ -136,6 +147,9 @@ const en: Record<MessageKey, string> = {
   "queue.globalLevelLabel": "Level for all files",
   "queue.downloadAllZip": "Download all (ZIP)",
   "queue.zipWorking": "Preparing ZIP...",
+  "queue.zipWaiting": "Waiting for all selected results before downloading the ZIP.",
+  "queue.zipUnavailable": "To download the ZIP, choose another level or remove failed files.",
+  "queue.zipMissing": "Missing from ZIP",
   "queue.clear": "Clear list",
   "queue.customBadge": "custom settings",
 
@@ -171,26 +185,33 @@ const en: Record<MessageKey, string> = {
     "The compression engine for this format is not available yet in this version.",
   "error.corrupted-file": "Unreadable or corrupted file.",
   "error.password-protected": "Password-protected file, compression impossible.",
+  "error.animated-image":
+    "Animated images are not supported. Compression would remove the animation.",
+  "error.resize-unavailable":
+    "This image cannot be resized in its original format. Try again online or choose another output format.",
+  "error.output-format-unavailable":
+    "The encoder for the selected format is unavailable. Try again online or choose another output format.",
   "error.file-too-large": "File too large to process in the browser.",
   "error.cancelled": "Compression cancelled.",
   "error.internal-error": "Internal error during compression. Try this file again.",
 
   "advanced.title": "Advanced settings",
   "advanced.note":
-    "These settings override the chosen level's values for every file. Leave a field empty to keep the level's value.",
+    "These settings override the chosen level's values. The output format applies only to standalone images. Leave a field empty to keep the level's value.",
   "advanced.quality": "Image quality (1 to 100)",
   "advanced.maxDimension": "Maximum dimension (pixels)",
   "advanced.format": "Image output format",
+  "advanced.formatAuto": "Automatic (based on level)",
   "advanced.formatKeep": "Keep original format",
   "advanced.apply": "Apply and re-estimate",
   "advanced.reset": "Reset",
 
   "trust.gdpr.title": "GDPR-compliant by design",
   "trust.gdpr.body":
-    "No data leaves your device: compression runs in your browser and the security policy blocks any upload.",
+    "Compression runs in your browser. It downloads the engines it needs and keeps your files on your device.",
   "trust.offline.title": "Works offline",
   "trust.offline.body":
-    "After the first load, compress on a plane: the engines are cached on your device.",
+    "To work with PDFs offline, compress a PDF online first. Start that compression once the active service worker controls the page.",
   "trust.opensource.title": "Open source (MIT)",
   "trust.opensource.body": "Auditable code on GitHub. No tracker, no cookie, no sign-up.",
 
@@ -201,7 +222,7 @@ const en: Record<MessageKey, string> = {
     "This compressor runs entirely in your browser, using WebAssembly and native web APIs. No file is ever sent to a server, including ours.",
   "privacy.local.title": "100% local compression and estimates",
   "privacy.local.body":
-    "Both the savings estimate and the compression run inside a Web Worker in your browser. The application code is loaded once, then the tool works offline: your documents never travel over the network.",
+    "Your documents stay on your device. To cache the PDF engine, compress a PDF online first. Wait until the active service worker controls the page before you start.",
   "privacy.comparison.title": "Unlike online compressors",
   "privacy.comparison.body":
     "Cloud services upload your documents to third-party servers, even if they claim to delete them after a few hours. For a sensitive document (legal, accounting, medical, HR), the file still left your device. Here, that risk does not exist: there is nothing to upload.",
