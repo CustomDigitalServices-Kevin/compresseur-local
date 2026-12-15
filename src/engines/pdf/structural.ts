@@ -73,7 +73,10 @@ export function isAcceptableQpdfExit(exitCode: number): boolean {
 export function createQpdfRunner(loadWasm: QpdfWasmLoader): QpdfRun {
   let compiled: Promise<WebAssembly.Module> | undefined;
   return async (args, input) => {
-    compiled ??= loadWasm();
+    compiled ??= loadWasm().catch((error: unknown) => {
+      compiled = undefined;
+      throw error;
+    });
     const wasmModule = await compiled;
     const stderr: string[] = [];
     const qpdf = await initQpdf({
