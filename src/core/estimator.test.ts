@@ -60,7 +60,7 @@ describe("estimateAll", () => {
           ? Promise.reject(new Error("boom"))
           : Promise.resolve(resultOf(100)),
     });
-    expect(matrix.balanced).toBe("error");
+    expect(matrix.balanced).toEqual({ error: "internal-error" });
     expect(matrix.light).toMatchObject({ bytesAfter: 100 });
     expect(matrix.maximum).toMatchObject({ bytesAfter: 100 });
   });
