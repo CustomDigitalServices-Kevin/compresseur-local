@@ -1,3 +1,6 @@
+import { detectType } from "../../core/detect";
+import { isAnimatedImage } from "../../core/animation";
+import { CompressionError } from "../../core/types";
 import type { CompressionLevel, ConvertFormat } from "../../core/types";
 import type { SourceDimensions } from "./raster-codec";
 
@@ -8,7 +11,7 @@ import type { SourceDimensions } from "./raster-codec";
 
 export type ImageSourceFormat = "jpeg" | "png" | "webp" | "avif" | "other";
 
-const MIME_BY_CONVERT: Record<ConvertFormat, string> = {
+const MIME_BY_CONVERT: Record<Exclude<ConvertFormat, "original">, string> = {
   jpeg: "image/jpeg",
   webp: "image/webp",
   avif: "image/avif",
@@ -25,20 +28,14 @@ export function qualityToUnit(imageQuality: number): number {
   return clampQuality(imageQuality) / 100;
 }
 
-/** Identifies the source format from its MIME type, falling back to the extension. */
-export function imageSourceFormat(mime: string, fileName: string): ImageSourceFormat {
-  const m = mime.toLowerCase();
-  if (m === "image/jpeg" || m === "image/jpg") return "jpeg";
-  if (m === "image/png") return "png";
-  if (m === "image/webp") return "webp";
-  if (m === "image/avif") return "avif";
-  const dot = fileName.lastIndexOf(".");
-  const ext = dot === -1 ? "" : fileName.slice(dot + 1).toLowerCase();
-  if (ext === "jpg" || ext === "jpeg") return "jpeg";
-  if (ext === "png") return "png";
-  if (ext === "webp") return "webp";
-  if (ext === "avif") return "avif";
-  return "other";
+export function imageSourceFormat(data: ArrayBuffer): ImageSourceFormat {
+  if (isAnimatedImage(new Uint8Array(data))) {
+    throw new CompressionError("animated-image", "Animated images are unsupported");
+  }
+  const format = detectType("", data)?.format;
+  return format === "jpeg" || format === "png" || format === "webp" || format === "avif"
+    ? format
+    : "other";
 }
 
 /**
@@ -59,7 +56,8 @@ export function selectOutputMime(
   convert: ConvertFormat | undefined,
   level: CompressionLevel,
 ): string {
-  if (convert !== undefined) return MIME_BY_CONVERT[convert];
+  if (convert === "original" && source === "png") return "image/png";
+  if (convert !== undefined && convert !== "original") return MIME_BY_CONVERT[convert];
   if (source === "jpeg") return "image/jpeg";
   if (source === "webp") return "image/webp";
   if (source === "avif") return "image/avif";
@@ -86,11 +84,10 @@ export function computeTargetDimensions(
   };
 }
 
-/** Percentage size reduction, clamped to >= 0 (a bigger output reports 0% gain). */
+/** Signed percentage size reduction. */
 export function computeGain(bytesBefore: number, bytesAfter: number): number {
   if (bytesBefore <= 0) return 0;
-  const gain = ((bytesBefore - bytesAfter) / bytesBefore) * 100;
-  return gain < 0 ? 0 : gain;
+  return ((bytesBefore - bytesAfter) / bytesBefore) * 100;
 }
 
 /**
