@@ -246,6 +246,11 @@ select {
   transition: 0.25s;
 }
 
+.dropzone:focus-within {
+  outline: 2px solid var(--orange);
+  outline-offset: 4px;
+}
+
 .dropzone:hover,
 .dropzone-active {
   transform: translateY(-2px);
