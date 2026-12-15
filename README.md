@@ -20,7 +20,9 @@ It also answers the question those tools never answer up front: **how much will 
 | PDF    | PDF                  | Re-encode embedded JPEG images, then a qpdf structural pass (object streams, stream compression, flate recompression) |
 | Office | DOCX, XLSX, PPTX     | Unzip, recompress the embedded media, re-zip at maximum deflate. Content XML is left byte-identical                   |
 
-Optional advanced settings override any preset: image quality (1-100), maximum dimension, and image output format (WebP / AVIF / JPEG).
+Advanced settings override the preset quality (1 to 100), maximum dimension and output format for standalone images. Automatic mode follows the level table below. You can also keep the original format or choose WebP, AVIF or JPEG. Animated images are rejected to preserve the animation. If the format and dimensions stay the same and compression would increase the file size, you get the original. A plus sign shows a size increase after resizing or conversion.
+
+Les réglages avancés permettent de modifier la qualité (1 à 100), la dimension maximale et le format de sortie des images individuelles. Le mode automatique suit le niveau choisi. Vous pouvez aussi conserver le format d'origine ou choisir WebP, AVIF ou JPEG. Les images animées sont refusées pour préserver l'animation. Si le fichier est plus lourd à format et dimensions identiques, vous récupérez l'original. Un signe plus indique une augmentation de taille après redimensionnement ou conversion.
 
 ## Compression levels
 
@@ -57,8 +59,10 @@ Encrypted (password-protected) PDFs are rejected with a clear message instead of
 
 ## Privacy
 
-- **No network at processing time.** A strict Content-Security-Policy (`default-src 'none'`, `connect-src 'self'`) makes the browser itself block any outbound request. The end-to-end suite additionally records every request the page makes and fails if a single one leaves the app origin.
-- **Offline.** The app is a PWA: the shell is precached, and each codec is cached the first time it is used, so it keeps working with the network cut.
+- **Local processing.** Your browser may download compression engines from the app's origin. The end-to-end suite checks that requests stay on that origin.
+- **Traitement local.** Votre navigateur peut télécharger les moteurs de compression depuis le site de l'application. Les tests de bout en bout vérifient que les requêtes restent sur ce site.
+- **Offline use** requires the engine to be cached. Wait until the active service worker controls the page, then compress a PDF while online. If you compressed it too early, reload the page while online and compress a PDF again.
+- **Pour utiliser l'application hors ligne**, attendez que le service worker actif contrôle la page, puis compressez un premier PDF en ligne pour mettre le moteur en cache. Si vous avez commencé trop tôt, rechargez la page en ligne et compressez à nouveau un PDF.
 - **No analytics, no cookies, no account.**
 
 ## Development
