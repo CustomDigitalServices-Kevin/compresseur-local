@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { buildOoxml } from "../test/ooxml-fixtures";
 import { detectType } from "./detect";
 
 function buf(bytes: number[], padTo = 0): ArrayBuffer {
@@ -7,11 +9,8 @@ function buf(bytes: number[], padTo = 0): ArrayBuffer {
   return view.buffer;
 }
 
-/** Builds a zip-header buffer that also contains "[Content_Types].xml". */
-function ooxmlBuf(): ArrayBuffer {
-  const header = [0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x06, 0x00];
-  const marker = Array.from(new TextEncoder().encode("[Content_Types].xml"));
-  return buf([...header, ...marker]);
+function ooxmlBuf(kind: "docx" | "xlsx" | "pptx" = "docx"): ArrayBuffer {
+  return buildOoxml(kind).slice().buffer;
 }
 
 describe("detectType", () => {
@@ -37,6 +36,14 @@ describe("detectType", () => {
     expect(detectType("img.avif", buf(avif))).toEqual({ family: "image", format: "avif" });
   });
 
+  it("recognizes still AVIF with an extended file type box", () => {
+    const data = new TextEncoder().encode("0000ftyp00000000avif0000");
+    const view = new DataView(data.buffer);
+    view.setUint32(0, 1);
+    view.setBigUint64(8, BigInt(data.length));
+    expect(detectType("photo.bin", data.buffer)).toEqual({ family: "image", format: "avif" });
+  });
+
   it("detects PDF", () => {
     expect(detectType("doc.pdf", buf([0x25, 0x50, 0x44, 0x46, 0x2d]))).toEqual({
       family: "pdf",
@@ -46,8 +53,69 @@ describe("detectType", () => {
 
   it("detects Office zip containers via [Content_Types].xml, subtyped by extension", () => {
     expect(detectType("report.docx", ooxmlBuf())).toEqual({ family: "office", format: "docx" });
-    expect(detectType("sheet.xlsx", ooxmlBuf())).toEqual({ family: "office", format: "xlsx" });
-    expect(detectType("deck.pptx", ooxmlBuf())).toEqual({ family: "office", format: "pptx" });
+    expect(detectType("sheet.xlsx", ooxmlBuf("xlsx"))).toEqual({
+      family: "office",
+      format: "xlsx",
+    });
+    expect(detectType("deck.pptx", ooxmlBuf("pptx"))).toEqual({ family: "office", format: "pptx" });
+  });
+
+  it("recognizes custom main parts declared by the root Office relationship", () => {
+    for (const [kind, path, rels] of [
+      ["docx", "word/document.xml", "word/_rels/document.xml.rels"],
+      ["xlsx", "xl/workbook.xml", "xl/_rels/workbook.xml.rels"],
+      ["pptx", "ppt/presentation.xml", "ppt/_rels/presentation.xml.rels"],
+    ] as const) {
+      const parts = new Map<string, Uint8Array>();
+      const renamed = path.replace(/[^/]+$/, "main.xml");
+      for (const [name, data] of Object.entries(unzipSync(buildOoxml(kind)))) {
+        if (name === path || name === rels) {
+          parts.set(name === path ? renamed : rels.replace(/[^/]+$/, "main.xml.rels"), data);
+        } else if (name === "_rels/.rels" || name === "[Content_Types].xml") {
+          parts.set(name, strToU8(strFromU8(data).replace(path, renamed)));
+        } else {
+          parts.set(name, data);
+        }
+      }
+      const detect = () => detectType("file." + kind, zipSync(Object.fromEntries(parts)).buffer);
+      expect(detect()).toEqual({ family: "office", format: kind });
+      const root = strFromU8(parts.get("_rels/.rels") ?? new Uint8Array());
+      parts.set("_rels/.rels", Buffer.from("\uFEFF" + root.replace("UTF-8", "UTF-16"), "utf16le"));
+      expect(detect()).toEqual({ family: "office", format: kind });
+      parts.delete(renamed);
+      expect(detect()).toBeNull();
+    }
+  });
+
+  it("matches an encoded uppercase letter in the Office main part target", () => {
+    const parts = new Map<string, Uint8Array>();
+    for (const [name, data] of Object.entries(unzipSync(buildOoxml("docx")))) {
+      if (name === "_rels/.rels" || name === "[Content_Types].xml") {
+        const part = name === "_rels/.rels" ? "%44ocument.xml" : "Document.xml";
+        parts.set(name, strToU8(strFromU8(data).replace("document.xml", part)));
+      } else {
+        parts.set(name.replace("document.xml", "Document.xml"), data);
+      }
+    }
+    const data = zipSync(Object.fromEntries(parts));
+    expect(detectType("report.docx", data.buffer)).toEqual({ family: "office", format: "docx" });
+  });
+
+  it("recognizes Office parts after a large first ZIP entry", () => {
+    const data = zipSync(
+      {
+        "word/media/photo.jpg": new Uint8Array(8192),
+        "[Content_Types].xml": strToU8("<Types/>"),
+        "word/document.xml": strToU8("<document/>"),
+      },
+      { level: 0 },
+    );
+    expect(detectType("report.docx", data.buffer)).toEqual({ family: "office", format: "docx" });
+  });
+
+  it("ignores a content types marker in a ZIP payload", () => {
+    const data = zipSync({ "note.txt": strToU8("[Content_Types].xml") }, { level: 0 });
+    expect(detectType("report.docx", data.buffer)).toBeNull();
   });
 
   it("labels an OOXML zip with an unknown extension as generic ooxml", () => {
