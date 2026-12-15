@@ -86,40 +86,38 @@ export function Shell(): ReactElement {
       </header>
 
       <main>
-        {page === "home" && (
-          <>
-            <section className="hero">
-              <div className="wrap">
-                <p className="pill" data-testid="local-banner">
-                  <span className="pill-dot" aria-hidden="true" />
-                  {t("app.localBanner")}
-                </p>
-                <h1 className="hero-title">
-                  {t("hero.title1")}
-                  <br />
-                  <span className="grad">{t("hero.title2")}</span>
-                </h1>
-                <p className="hero-sub">{t("app.tagline")}</p>
+        <div hidden={page !== "home"}>
+          <section className="hero">
+            <div className="wrap">
+              <p className="pill" data-testid="local-banner">
+                <span className="pill-dot" aria-hidden="true" />
+                {t("app.localBanner")}
+              </p>
+              <h1 className="hero-title">
+                {t("hero.title1")}
+                <br />
+                <span className="grad">{t("hero.title2")}</span>
+              </h1>
+              <p className="hero-sub">{t("app.tagline")}</p>
+            </div>
+          </section>
+
+          <section className="wrap">
+            <CompressionQueue active={page === "home"} />
+          </section>
+
+          <section className="trust wrap">
+            {trustCards.map((card) => (
+              <div key={card.title} className="t-item">
+                <h3>
+                  <span className="t-ico">{card.icon}</span>
+                  {card.title}
+                </h3>
+                <p>{card.body}</p>
               </div>
-            </section>
-
-            <section className="wrap">
-              <CompressionQueue />
-            </section>
-
-            <section className="trust wrap">
-              {trustCards.map((card) => (
-                <div key={card.title} className="t-item">
-                  <h3>
-                    <span className="t-ico">{card.icon}</span>
-                    {card.title}
-                  </h3>
-                  <p>{card.body}</p>
-                </div>
-              ))}
-            </section>
-          </>
-        )}
+            ))}
+          </section>
+        </div>
 
         {page === "privacy" && <PrivacyPage onBack={goHome} />}
         {page === "licenses" && <LicensesPage onBack={goHome} />}

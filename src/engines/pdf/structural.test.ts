@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Verrouille la lecture des codes de sortie qpdf.
 //
 // Regression vecue en production le 2026-07-20 : un vrai PDF de formation
@@ -9,7 +10,24 @@
 // https://qpdf.readthedocs.io/en/stable/cli.html
 import { describe, it, expect } from "vitest";
 
-import { QPDF_EXIT_WARNINGS, isAcceptableQpdfExit } from "./structural";
+import { QPDF_EXIT_WARNINGS, createQpdfRunner, isAcceptableQpdfExit } from "./structural";
+import { loadQpdfWasmForNode } from "../../test/qpdf-node";
+import { buildTextPdfBytes } from "../../test/pdf-fixtures";
+
+it("retries qpdf loading after a transient failure and caches the successful module", async () => {
+  let attempts = 0;
+  const run = createQpdfRunner(() => {
+    attempts += 1;
+    return attempts === 1 ? Promise.reject(new Error("offline")) : loadQpdfWasmForNode();
+  });
+  const input = await buildTextPdfBytes(1);
+  await expect(run([], input)).rejects.toThrow("offline");
+  for (let i = 0; i < 2; i++) {
+    const output = await run([], input);
+    expect(new TextDecoder().decode(output.subarray(0, 5))).toBe("%PDF-");
+  }
+  expect(attempts).toBe(2);
+}, 120_000);
 
 describe("qpdf exit codes", () => {
   it("0 : aucun avertissement, sortie exploitable", () => {

@@ -18,8 +18,7 @@
 //     inside a worker with hardwareConcurrency > 1. We bypass that entry
 //     entirely and deep-import the single-thread codec/pkg build, so the
 //     parallel chunk never even enters the bundle graph.
-//   - jpeg / png / webp ship no multi-threaded build; their default auto-init
-//     (import.meta.url-relative wasm, rewritten by Vite at build time) is safe.
+//   - jpeg / png / webp ship no multi-threaded build.
 import avifEncWasmUrl from "@jsquash/avif/codec/enc/avif_enc.wasm?url";
 import oxipngWasmUrl from "@jsquash/oxipng/codec/pkg/squoosh_oxipng_bg.wasm?url";
 
@@ -61,17 +60,35 @@ export interface CodecLoaders {
   loadOxipng(): Promise<OxipngCodec>;
 }
 
-// A failed load is cached too: the bundle's assets cannot change within a
-// session, so retrying could only fail the same way again -- every later job
-// then goes straight to the canvas fallback instead of re-fetching a broken
-// asset on each file.
+// Share in-flight and successful loads, but let the next file retry after a network error.
 function cached<T>(codec: string, factory: () => Promise<T>): () => Promise<T> {
   let promise: Promise<T> | null = null;
   return () => {
     promise ??= factory().catch((cause: unknown) => {
+      promise = null;
       throw new CodecLoadError(codec, cause);
     });
     return promise;
+  };
+}
+
+// These Emscripten wrappers cache a separate initialization promise inside
+// encode/decode. Calling init again replaces it on the next attempt.
+function retryCodec<Args extends unknown[], Result>(
+  run: (...args: Args) => Promise<Result>,
+  init: () => Promise<unknown>,
+): (...args: Args) => Promise<Result> {
+  let retry = false;
+  return async (...args) => {
+    if (retry) await init();
+    try {
+      const result = await run(...args);
+      retry = false;
+      return result;
+    } catch (error) {
+      retry = true;
+      throw error;
+    }
   };
 }
 
@@ -86,10 +103,12 @@ function copyToArrayBuffer(view: Uint8Array): ArrayBuffer {
 
 export const codecLoaders: CodecLoaders = {
   loadJpeg: cached("jpeg", async () => {
-    const [{ default: decode }, { default: encode }] = await Promise.all([
+    const [decoder, encoder] = await Promise.all([
       import("@jsquash/jpeg/decode.js"),
       import("@jsquash/jpeg/encode.js"),
     ]);
+    const decode = retryCodec(decoder.default, decoder.init);
+    const encode = retryCodec(encoder.default, encoder.init);
     return {
       // preserveOrientation rotates the pixels per the EXIF orientation tag
       // (jSquash jpeg README), matching createImageBitmap's "from-image", so
@@ -99,25 +118,28 @@ export const codecLoaders: CodecLoaders = {
     };
   }),
   loadPng: cached("png", async () => {
-    const { default: decode } = await import("@jsquash/png/decode.js");
-    // The no-options overload is the 8-bit path and resolves a plain ImageData.
-    return { decode: (data) => decode(data) };
+    // The public PNG wrapper keeps rejected promises even across init calls.
+    const png = await import("@jsquash/png/codec/pkg/squoosh_png.js");
+    await png.default();
+    return { decode: (data) => Promise.resolve(png.decode(new Uint8Array(data))) };
   }),
   loadWebp: cached("webp", async () => {
-    const [{ default: decode }, { default: encode }] = await Promise.all([
+    const [decoder, encoder] = await Promise.all([
       import("@jsquash/webp/decode.js"),
       import("@jsquash/webp/encode.js"),
     ]);
+    const encode = retryCodec(encoder.default, encoder.init);
     return {
-      decode: (data) => decode(data),
+      decode: retryCodec(decoder.default, decoder.init),
       encode: (image, quality) => encode(image, { quality }),
     };
   }),
   loadAvif: cached("avif", async () => {
-    const [{ default: decode }, encodeModule] = await Promise.all([
+    const [decoder, encodeModule] = await Promise.all([
       import("@jsquash/avif/decode.js"),
       import("@jsquash/avif/encode.js"),
     ]);
+    const decode = retryCodec((data: ArrayBuffer) => decoder.default(data), decoder.init);
     // Force the single-thread encoder build (threading policy above): compile
     // avif_enc.wasm ourselves and initialize the encoder with it before any
     // encode() call can trigger the auto-detecting lazy init.

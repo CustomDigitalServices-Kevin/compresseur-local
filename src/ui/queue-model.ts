@@ -1,5 +1,5 @@
 import { PROFILES } from "../core/profiles";
-import { CompressionError, EngineNotRegisteredError } from "../core/types";
+export { errorCodeOf } from "../core/types";
 import type {
   CompressionErrorCode,
   CompressionLevel,
@@ -69,13 +69,15 @@ export interface QueueItem {
   matrix: EstimateMatrix;
   selectedLevel: CompressionLevel;
   status: QueueItemStatus;
-  /** Present when status is "error". */
+  /** File-wide errors only. Level-specific errors live in the matrix. */
   errorCode: CompressionErrorCode | null;
 }
 
-/** Maps any failure raised by the compression pipeline to a stable error code. */
-export function errorCodeOf(error: unknown): CompressionErrorCode {
-  if (error instanceof EngineNotRegisteredError) return error.code;
-  if (error instanceof CompressionError) return error.code;
-  return "internal-error";
+export function hasSelectedResult(item: QueueItem): boolean {
+  const outcome = item.matrix[item.selectedLevel];
+  return outcome !== "pending" && !("error" in outcome);
+}
+
+export function canDownload(item: QueueItem): boolean {
+  return (item.status === "ready" || item.status === "done") && hasSelectedResult(item);
 }

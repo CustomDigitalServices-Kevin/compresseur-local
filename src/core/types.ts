@@ -13,7 +13,7 @@ export const COMPRESSION_LEVELS: readonly CompressionLevel[] = [
 ] as const;
 
 /** Image output format an engine may re-encode to (advanced "convert" option). */
-export type ConvertFormat = "webp" | "avif" | "jpeg";
+export type ConvertFormat = "original" | "webp" | "avif" | "jpeg";
 
 export interface CompressionProfile {
   level: CompressionLevel;
@@ -21,7 +21,7 @@ export interface CompressionProfile {
   imageQuality: number;
   /** If set, the longest image side is capped to this many pixels (never upscaled). */
   maxDimension?: number;
-  /** If set, images are re-encoded to this format instead of keeping their own. */
+  /** Omit for automatic preset selection, or request the original or a specific format. */
   convertFormat?: ConvertFormat;
 }
 
@@ -43,7 +43,7 @@ export interface CompressionJob {
 export interface CompressionResult {
   bytesBefore: number;
   bytesAfter: number;
-  /** (bytesBefore - bytesAfter) / bytesBefore * 100, clamped to >= 0. */
+  /** (bytesBefore - bytesAfter) / bytesBefore * 100, negative for growth. */
   gainPercent: number;
   /**
    * The compressed bytes. For a real compression (isEstimate false) this is the
@@ -60,10 +60,14 @@ export interface CompressionResult {
 }
 
 /** Per-level estimate state, filled progressively as each level completes. */
-export type EstimateMatrix = Record<CompressionLevel, CompressionResult | "pending" | "error">;
+export type EstimateOutcome = CompressionResult | { error: CompressionErrorCode };
+export type EstimateMatrix = Record<CompressionLevel, EstimateOutcome | "pending">;
 
 export type CompressionErrorCode =
   | "unsupported-family"
+  | "animated-image"
+  | "resize-unavailable"
+  | "output-format-unavailable"
   | "engine-not-registered"
   | "corrupted-file"
   | "password-protected"
@@ -92,6 +96,12 @@ export class CompressionError extends Error {
     this.name = "CompressionError";
     this.code = code;
   }
+}
+
+export function errorCodeOf(error: unknown): CompressionErrorCode {
+  if (error instanceof EngineNotRegisteredError || error instanceof CompressionError)
+    return error.code;
+  return "internal-error";
 }
 
 // --- Worker wire protocol -------------------------------------------------

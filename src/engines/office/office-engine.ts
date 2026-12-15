@@ -6,7 +6,13 @@ import { CompressionError } from "../../core/types";
 import type { EncodePlan, RasterCodec, SourceDimensions } from "../image/raster-codec";
 import { computeGain, computeTargetDimensions, qualityToUnit } from "../image/plan";
 import type { MediaImage, MediaRename } from "./ooxml";
-import { findMediaImages, renamedMediaPath, rewriteContentTypes, rewriteRels } from "./ooxml";
+import {
+  findMediaImages,
+  renamedMediaPath,
+  remainingReferences,
+  rewriteContentTypes,
+  rewriteRels,
+} from "./ooxml";
 
 // Office (docx/pptx/xlsx) engine: unzip the OOXML package with fflate,
 // re-encode the raster images under word/media/, ppt/media/ and xl/media/
@@ -147,7 +153,7 @@ async function reencodeAllMedia(
 ): Promise<MediaPlanOutcome> {
   const replacements = new Map<string, Uint8Array>();
   const renames: MediaRename[] = [];
-  const takenPaths = new Set(Object.keys(files));
+  const takenPaths = new Set(Object.keys(files).map((path) => path.toLowerCase()));
   for (const image of images) {
     const source = files[image.path];
     if (source === undefined) continue;
@@ -165,12 +171,12 @@ async function reencodeAllMedia(
     // ([Content_Types].xml present, extension present, no name collision).
     const output = OUTPUT_BY_FORMAT[image.format];
     const newPath = renamedMediaPath(image.path, output.extension);
-    if (!canRename || newPath === null || takenPaths.has(newPath)) {
+    if (!canRename || newPath === null || takenPaths.has(newPath.toLowerCase())) {
       // Cannot rename safely: keep the original png untouched (jpeg bytes
       // under a .png part name would contradict the declared content type).
       continue;
     }
-    takenPaths.add(newPath);
+    takenPaths.add(newPath.toLowerCase());
     replacements.set(image.path, result.data);
     renames.push({
       oldPath: image.path,
@@ -182,33 +188,61 @@ async function reencodeAllMedia(
   return { replacements, renames };
 }
 
+function prepareRenames(
+  files: Record<string, Uint8Array>,
+  outcome: MediaPlanOutcome,
+  contentTypesKey: string | null,
+): MediaRename[] {
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  const encoder = new TextEncoder();
+  let renames = outcome.renames;
+  while (renames.length > 0) {
+    const edits = new Map<string, Uint8Array>();
+    const remaining = new Set<string>();
+    let safe: MediaRename[];
+    try {
+      for (const [path, original] of Object.entries(files)) {
+        if (path !== contentTypesKey && !path.toLowerCase().endsWith(".rels")) continue;
+        const xml = decoder.decode(original);
+        if (xml.includes("\0") || xml.includes("<!DOCTYPE")) throw new Error("Unsupported XML");
+        const updated =
+          path === contentTypesKey
+            ? rewriteContentTypes(xml, renames)
+            : rewriteRels(xml, path, renames);
+        for (const ref of remainingReferences(updated ?? xml, path)) remaining.add(ref);
+        if (updated !== null) edits.set(path, encoder.encode(updated));
+      }
+      safe = renames.filter((r) => !remaining.has(decodeURIComponent(r.oldPath).toLowerCase()));
+    } catch {
+      // Unreadable XML or ambiguous URI encoding: leave the original paths intact.
+      safe = [];
+    }
+    if (safe.length === renames.length) {
+      for (const [path, bytes] of edits) outcome.replacements.set(path, bytes);
+      break;
+    }
+    // Discard both the converted bytes and the tentative XML edits for unsafe paths.
+    const accepted = new Set(safe);
+    for (const rename of renames) {
+      if (!accepted.has(rename)) outcome.replacements.delete(rename.oldPath);
+    }
+    renames = safe;
+  }
+  return renames;
+}
+
 function rebuildPackage(
   files: Record<string, Uint8Array>,
   outcome: MediaPlanOutcome,
   contentTypesKey: string | null,
 ): Uint8Array {
-  const decoder = new TextDecoder();
-  const encoder = new TextEncoder();
-  const renameByOldPath = new Map(outcome.renames.map((r) => [r.oldPath, r]));
+  const renames = prepareRenames(files, outcome, contentTypesKey);
+  const renameByOldPath = new Map(renames.map((r) => [r.oldPath, r.newPath]));
   const zippable: Zippable = {};
   for (const [path, original] of Object.entries(files)) {
     // Skip explicit directory entries; zip folders are implicit in the paths.
     if (path.endsWith("/") && original.length === 0) continue;
-    let outPath = path;
-    let outData = outcome.replacements.get(path) ?? original;
-    const rename = renameByOldPath.get(path);
-    if (rename !== undefined) {
-      outPath = rename.newPath;
-    } else if (outcome.renames.length > 0) {
-      if (path === contentTypesKey) {
-        const rewritten = rewriteContentTypes(decoder.decode(original), outcome.renames);
-        if (rewritten !== null) outData = encoder.encode(rewritten);
-      } else if (path.toLowerCase().endsWith(".rels")) {
-        const rewritten = rewriteRels(decoder.decode(original), path, outcome.renames);
-        if (rewritten !== null) outData = encoder.encode(rewritten);
-      }
-    }
-    zippable[outPath] = outData;
+    zippable[renameByOldPath.get(path) ?? path] = outcome.replacements.get(path) ?? original;
   }
   return zipSync(zippable, { level: 9 });
 }

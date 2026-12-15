@@ -1,11 +1,19 @@
-import { useCallback, useId, useState } from "react";
-import type { ChangeEvent, ReactElement } from "react";
+import { useCallback, useId } from "react";
+import type { ReactElement } from "react";
 import type { ConvertFormat } from "../core/types";
 import { useLocale } from "../i18n/locale-context";
 import { DEFAULT_OVERRIDES } from "./queue-model";
 import type { AdvancedOverrides } from "./queue-model";
 
+export interface AdvancedDraft {
+  quality: string;
+  maxDimension: string;
+  convertFormat: string;
+}
+
 interface AdvancedPanelProps {
+  draft: AdvancedDraft;
+  onChange: (draft: AdvancedDraft) => void;
   /** Called with the parsed overrides when the user applies (or resets) them. */
   onApply: (overrides: AdvancedOverrides) => void;
 }
@@ -13,7 +21,7 @@ interface AdvancedPanelProps {
 const CONVERT_FORMATS: readonly ConvertFormat[] = ["webp", "avif", "jpeg"];
 
 function isConvertFormat(value: string): value is ConvertFormat {
-  return (CONVERT_FORMATS as readonly string[]).includes(value);
+  return value === "original" || (CONVERT_FORMATS as readonly string[]).includes(value);
 }
 
 function parseBoundedInt(raw: string, min: number, max: number): number | null {
@@ -23,16 +31,10 @@ function parseBoundedInt(raw: string, min: number, max: number): number | null {
   return Math.min(max, Math.max(min, parsed));
 }
 
-/**
- * Collapsible advanced settings. Values are drafted locally and only reach the
- * queue on "Apply and re-estimate": re-estimating every file on each keystroke
- * would hammer the compression worker for nothing.
- */
-export function AdvancedPanel({ onApply }: AdvancedPanelProps): ReactElement {
+/** Draft changes reach the worker only when the user applies them. */
+export function AdvancedPanel({ draft, onChange, onApply }: AdvancedPanelProps): ReactElement {
   const { t } = useLocale();
-  const [quality, setQuality] = useState("");
-  const [maxDimension, setMaxDimension] = useState("");
-  const [convertFormat, setConvertFormat] = useState("");
+  const { quality, maxDimension, convertFormat } = draft;
   const qualityId = useId();
   const dimensionId = useId();
   const formatId = useId();
@@ -46,15 +48,8 @@ export function AdvancedPanel({ onApply }: AdvancedPanelProps): ReactElement {
   }, [convertFormat, maxDimension, onApply, quality]);
 
   const handleReset = useCallback(() => {
-    setQuality("");
-    setMaxDimension("");
-    setConvertFormat("");
     onApply(DEFAULT_OVERRIDES);
   }, [onApply]);
-
-  const handleFormatChange = useCallback((event: ChangeEvent<HTMLSelectElement>) => {
-    setConvertFormat(event.target.value);
-  }, []);
 
   return (
     <details className="advanced">
@@ -71,7 +66,7 @@ export function AdvancedPanel({ onApply }: AdvancedPanelProps): ReactElement {
               max={100}
               value={quality}
               onChange={(event) => {
-                setQuality(event.target.value);
+                onChange({ ...draft, quality: event.target.value });
               }}
             />
           </div>
@@ -83,14 +78,21 @@ export function AdvancedPanel({ onApply }: AdvancedPanelProps): ReactElement {
               min={16}
               value={maxDimension}
               onChange={(event) => {
-                setMaxDimension(event.target.value);
+                onChange({ ...draft, maxDimension: event.target.value });
               }}
             />
           </div>
           <div className="field">
             <label htmlFor={formatId}>{t("advanced.format")}</label>
-            <select id={formatId} value={convertFormat} onChange={handleFormatChange}>
-              <option value="">{t("advanced.formatKeep")}</option>
+            <select
+              id={formatId}
+              value={convertFormat}
+              onChange={(event) => {
+                onChange({ ...draft, convertFormat: event.target.value });
+              }}
+            >
+              <option value="">{t("advanced.formatAuto")}</option>
+              <option value="original">{t("advanced.formatKeep")}</option>
               {CONVERT_FORMATS.map((format) => (
                 <option key={format} value={format}>
                   {format.toUpperCase()}

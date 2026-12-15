@@ -24,17 +24,15 @@ describe("clampQuality / qualityToUnit", () => {
 });
 
 describe("imageSourceFormat", () => {
-  it("reads the MIME type first", () => {
-    expect(imageSourceFormat("image/jpeg", "x.bin")).toBe("jpeg");
-    expect(imageSourceFormat("image/png", "x.bin")).toBe("png");
-    expect(imageSourceFormat("image/webp", "x.bin")).toBe("webp");
-    expect(imageSourceFormat("image/avif", "x.bin")).toBe("avif");
+  it("reads supported image signatures directly", () => {
+    expect(imageSourceFormat(new Uint8Array([255, 216, 255]).buffer)).toBe("jpeg");
+    expect(imageSourceFormat(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]).buffer)).toBe("png");
+    expect(imageSourceFormat(new TextEncoder().encode("RIFF0000WEBP").buffer)).toBe("webp");
+    expect(imageSourceFormat(new TextEncoder().encode("0000ftypavif").buffer)).toBe("avif");
   });
 
-  it("falls back to the extension when the MIME is missing", () => {
-    expect(imageSourceFormat("", "photo.JPG")).toBe("jpeg");
-    expect(imageSourceFormat("", "icon.png")).toBe("png");
-    expect(imageSourceFormat("", "mystery.dat")).toBe("other");
+  it("does not infer an image format from unknown bytes", () => {
+    expect(imageSourceFormat(new ArrayBuffer(8))).toBe("other");
   });
 });
 
@@ -104,8 +102,8 @@ describe("computeGain", () => {
     expect(computeGain(1000, 250)).toBe(75);
   });
 
-  it("clamps a size increase to 0%", () => {
-    expect(computeGain(100, 180)).toBe(0);
+  it("reports a size increase as a negative gain", () => {
+    expect(computeGain(100, 180)).toBe(-80);
   });
 
   it("returns 0 when the original size is unknown", () => {

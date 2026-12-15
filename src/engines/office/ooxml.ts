@@ -1,3 +1,5 @@
+import { isAnimatedImage } from "../../core/animation";
+
 // Pure OOXML (docx/pptx/xlsx) package helpers for the office engine: media
 // discovery, image sniffing (magic bytes, never the extension), PNG
 // transparency detection, .rels target resolution and the two surgical
@@ -86,7 +88,7 @@ export function findMediaImages(files: Readonly<Record<string, Uint8Array>>): Me
   for (const [path, data] of Object.entries(files)) {
     if (!isMediaPath(path)) continue;
     const format = sniffImageFormat(data);
-    if (format === null) continue;
+    if (format === null || isAnimatedImage(data)) continue;
     images.push({
       path,
       format,
@@ -117,8 +119,10 @@ export function resolveRelsTarget(relsPath: string, target: string): string | nu
     if (baseDir !== "") segments.push(...baseDir.split("/"));
   }
   for (const segment of target.replace(/^\//, "").split("/")) {
-    if (segment === "" || segment === ".") continue;
-    if (segment === "..") {
+    // Resolve encoded dot segments before comparing or rewriting part names.
+    const dotSegment = segment.replace(/%2e/gi, ".");
+    if (dotSegment === "" || dotSegment === ".") continue;
+    if (dotSegment === "..") {
       if (segments.length === 0) return null;
       segments.pop();
     } else {
@@ -150,11 +154,66 @@ export function renamedMediaPath(oldPath: string, newExtension: string): string 
   return swapExtension(oldPath, newExtension);
 }
 
-/**
- * Rewrites Relationship Target attributes that resolve to a renamed media
- * part, preserving the original relative form (only the extension changes).
- * Returns null when nothing in this .rels references a renamed part.
- */
+// Workers have no DOMParser. Limit edits to quoted attributes on OPC tags.
+const XML_TAG =
+  /<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[[\s\S]*?\]\]>|<(?:[^\s<>:]+:)?(Relationship|Default|Override)(?=[\s/>])(?:[^"'>]|"[^"]*"|'[^']*')*>|<\/([^\s<>:]+:)?Types\s*>/g;
+const ATTRIBUTE = /(\s([\w:.-]+)\s*=\s*)(["'])(.*?)\3/gs;
+
+function decodeXml(value: string): string {
+  return value.replace(
+    /&(#x[\da-fA-F]+|#\d+|amp|lt|gt|apos|quot);/g,
+    (entity: string, key: string) => {
+      if (key === "amp") return "&";
+      if (key === "lt") return "<";
+      if (key === "gt") return ">";
+      if (key === "apos") return "'";
+      if (key === "quot") return '"';
+      const code = key.startsWith("#x") ? parseInt(key.slice(2), 16) : Number(key.slice(1));
+      return code <= 0x10ffff ? String.fromCodePoint(code) : entity;
+    },
+  );
+}
+
+function attributes(tag: string): Map<string, string> {
+  const values = new Map<string, string>();
+  for (const match of tag.matchAll(ATTRIBUTE)) {
+    values.set(match[2] ?? "", decodeXml(match[4] ?? ""));
+  }
+  return values;
+}
+
+/** The package relationship declares the main part, whose name is not fixed. */
+export function officeDocumentTarget(xml: string): string | null {
+  for (const match of xml.matchAll(XML_TAG)) {
+    if (match[1] !== "Relationship") continue;
+    const attrs = attributes(match[0]);
+    const type = attrs.get("Type");
+    if (
+      type !==
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" &&
+      type !== "http://purl.oclc.org/ooxml/officeDocument/relationships/officeDocument"
+    )
+      continue;
+    const target = attrs.get("Target");
+    if (!target || attrs.get("TargetMode") === "External") return null;
+    return resolveRelsTarget("_rels/.rels", target);
+  }
+  return null;
+}
+
+function updateAttributes(tag: string, changes: Record<string, string>): string {
+  return tag.replace(ATTRIBUTE, (whole: string, prefix: string, name: string, quote: string) => {
+    if (!Object.hasOwn(changes, name)) return whole;
+    const value = changes[name] ?? "";
+    const escaped = value
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll('"', "&quot;")
+      .replaceAll("'", "&apos;");
+    return prefix + quote + escaped + quote;
+  });
+}
+
 export function rewriteRels(
   relsXml: string,
   relsPath: string,
@@ -162,63 +221,75 @@ export function rewriteRels(
 ): string | null {
   if (renames.length === 0) return null;
   const byOldPath = new Map(renames.map((r) => [r.oldPath, r]));
-  const rewritten = relsXml.replace(/Target="([^"]*)"/g, (whole, target: string) => {
-    const resolved = resolveRelsTarget(relsPath, target);
-    if (resolved === null) return whole;
-    const rename = byOldPath.get(resolved);
-    if (rename === undefined) return whole;
-    const newTarget = swapExtension(target, rename.newExtension);
-    if (newTarget === null) return whole;
-    return `Target="${newTarget}"`;
+  const rewritten = relsXml.replace(XML_TAG, (tag: string, kind: string) => {
+    if (kind !== "Relationship") return tag;
+    const attrs = attributes(tag);
+    const target = attrs.get("Target");
+    if (target === undefined || attrs.get("TargetMode") === "External") return tag;
+    const rename = byOldPath.get(resolveRelsTarget(relsPath, target) ?? "");
+    if (rename === undefined) return tag;
+    const next = swapExtension(target, rename.newExtension);
+    return next === null ? tag : updateAttributes(tag, { Target: next });
   });
   return rewritten === relsXml ? null : rewritten;
 }
 
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-/**
- * Rewrites [Content_Types].xml for a set of renames: guarantees a <Default>
- * for each new extension (OPC compares extensions case-insensitively) and
- * updates any <Override> that named a renamed part explicitly. Old <Default>
- * entries stay -- other parts may still use that extension, and a spare
- * Default is harmless. Returns null when no rename applies.
- */
 export function rewriteContentTypes(
   contentTypesXml: string,
   renames: readonly MediaRename[],
 ): string | null {
   if (renames.length === 0) return null;
-  let xml = contentTypesXml;
-
-  const neededDefaults = new Map<string, string>();
-  for (const rename of renames) {
-    neededDefaults.set(rename.newExtension.toLowerCase(), rename.newContentType);
-  }
-  for (const [extension, contentType] of neededDefaults) {
-    const hasDefault = new RegExp(
-      `<Default\\s[^>]*Extension="${escapeRegExp(extension)}"`,
-      "i",
-    ).test(xml);
-    if (!hasDefault) {
-      xml = xml.replace(
-        /<\/Types>/,
-        `<Default Extension="${extension}" ContentType="${contentType}"/></Types>`,
-      );
-    }
-  }
-
-  for (const rename of renames) {
-    const overridePattern = new RegExp(
-      `<Override\\s[^>]*PartName="/${escapeRegExp(rename.oldPath)}"[^>]*/>`,
-      "gi",
-    );
-    xml = xml.replace(
-      overridePattern,
-      `<Override PartName="/${rename.newPath}" ContentType="${rename.newContentType}"/>`,
-    );
-  }
-
+  const byPart = new Map(renames.map((r) => ["/" + r.oldPath, r]));
+  const needed = new Map(renames.map((r) => [r.newExtension.toLowerCase(), r.newContentType]));
+  const types = { closed: false };
+  const xml = contentTypesXml.replace(
+    XML_TAG,
+    (tag: string, kind: string | undefined, prefix: string | undefined) => {
+      if (tag.startsWith("</")) {
+        types.closed = true;
+        let defaults = "";
+        for (const [extension, mime] of needed) {
+          defaults += `<${prefix ?? ""}Default Extension="${extension}" ContentType="${mime}"/>`;
+        }
+        return defaults + tag;
+      }
+      if (kind === "Default") {
+        const attrs = attributes(tag);
+        const extension = attrs.get("Extension")?.toLowerCase() ?? "";
+        const expected = needed.get(extension);
+        if (expected !== undefined && attrs.get("ContentType")?.toLowerCase() !== expected) {
+          throw new Error("Conflicting default content type");
+        }
+        needed.delete(extension);
+      }
+      if (kind !== "Override") return tag;
+      const rename = byPart.get(attributes(tag).get("PartName") ?? "");
+      return rename === undefined
+        ? tag
+        : updateAttributes(tag, {
+            PartName: "/" + rename.newPath,
+            ContentType: rename.newContentType,
+          });
+    },
+  );
+  if (!types.closed) throw new Error("Missing content types");
   return xml === contentTypesXml ? null : xml;
+}
+
+// Check the rewritten metadata independently, including alternate URI spellings
+// that the exact path replacement deliberately leaves alone.
+export function remainingReferences(xml: string, path: string): Set<string> {
+  const paths = new Set<string>();
+  for (const match of xml.matchAll(XML_TAG)) {
+    const kind = match[1];
+    if (kind !== "Relationship" && kind !== "Override") continue;
+    const attrs = attributes(match[0]);
+    if (attrs.get("TargetMode") === "External") continue;
+    const value = attrs.get(kind === "Relationship" ? "Target" : "PartName");
+    if (value === undefined) continue;
+    const part = value.split(/[?#]/, 1)[0] ?? "";
+    const resolved = resolveRelsTarget(path, part.replaceAll("\\", "/"));
+    if (resolved !== null) paths.add(decodeURIComponent(resolved).toLowerCase());
+  }
+  return paths;
 }

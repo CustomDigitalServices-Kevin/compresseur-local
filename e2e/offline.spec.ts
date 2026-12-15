@@ -27,6 +27,7 @@ test("still compresses after a reload with the network cut", async ({ page, cont
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready;
   });
+  await page.waitForFunction(() => navigator.serviceWorker.controller?.state === "activated");
 
   // Online run: pulls the image codecs into the runtime cache.
   await addFile(page, fixtures.jpeg);
@@ -73,6 +74,7 @@ test("still compresses a PDF after a reload with the network cut", async ({ page
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready;
   });
+  await page.waitForFunction(() => navigator.serviceWorker.controller?.state === "activated");
 
   // Online run: pulls pdf.worker.mjs and qpdf.wasm into the runtime cache.
   await addFile(page, fixtures.pdf);

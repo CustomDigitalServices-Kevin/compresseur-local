@@ -72,6 +72,7 @@ export function fakeRunner(
 
 /** Runner whose output size shrinks with the level, all estimates exact. */
 const FAKE_MIME_BY_CONVERT = {
+  original: "image/png",
   webp: "image/webp",
   avif: "image/avif",
   jpeg: "image/jpeg",

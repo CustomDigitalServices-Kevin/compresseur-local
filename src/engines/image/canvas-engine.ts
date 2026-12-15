@@ -1,5 +1,7 @@
 import type { CompressionEngine } from "../../core/engine";
+import { CompressionError } from "../../core/types";
 import type { CompressionProfile, CompressionResult } from "../../core/types";
+import type { ImageSourceFormat } from "./plan";
 import type { EncodePlan, RasterCodec, SourceDimensions } from "./raster-codec";
 import {
   computeGain,
@@ -27,24 +29,13 @@ export interface ImageEngineDeps {
   sampleThreshold?: number;
 }
 
-function sourceMimeOf(file: File): string {
-  if (file.type !== "") return file.type;
-  // Fall back to a plausible MIME so createImageBitmap gets a hint; the decoder
-  // sniffs the real format from the bytes regardless.
-  return "application/octet-stream";
-}
-
 function buildPlan(
-  file: File,
+  format: ImageSourceFormat,
   profile: CompressionProfile,
   maxDimension: number | undefined,
   captured: { dims: SourceDimensions | null },
 ): (dims: SourceDimensions) => EncodePlan {
-  const mimeType = selectOutputMime(
-    imageSourceFormat(file.type, file.name),
-    profile.convertFormat,
-    profile.level,
-  );
+  const mimeType = selectOutputMime(format, profile.convertFormat, profile.level);
   const quality = qualityToUnit(profile.imageQuality);
   return (dims) => {
     captured.dims = dims;
@@ -56,6 +47,21 @@ function buildPlan(
   };
 }
 
+function checkOutputFormat(profile: CompressionProfile, output: Blob): void {
+  const format = profile.convertFormat;
+  if (format !== undefined && format !== "original" && output.type !== `image/${format}`) {
+    throw new CompressionError("output-format-unavailable", `Cannot encode ${format}`);
+  }
+}
+
+function keepOriginalOnFormatChange(profile: CompressionProfile, resized: boolean): boolean {
+  if (profile.convertFormat !== "original") return false;
+  if (resized) {
+    throw new CompressionError("resize-unavailable", "Cannot resize in the original format");
+  }
+  return true;
+}
+
 async function compressReal(
   codec: RasterCodec,
   file: File,
@@ -63,11 +69,23 @@ async function compressReal(
 ): Promise<CompressionResult> {
   const data = await file.arrayBuffer();
   const captured: { dims: SourceDimensions | null } = { dims: null };
-  const blob = await codec.reencode(
+  const format = imageSourceFormat(data);
+  const sourceMime = `image/${format}`;
+  const encoded = await codec.reencode(
     data,
-    sourceMimeOf(file),
-    buildPlan(file, profile, profile.maxDimension, captured),
+    sourceMime,
+    buildPlan(format, profile, profile.maxDimension, captured),
   );
+  checkOutputFormat(profile, encoded);
+  const resized =
+    captured.dims !== null &&
+    profile.maxDimension !== undefined &&
+    Math.max(captured.dims.width, captured.dims.height) > profile.maxDimension;
+  const blob =
+    (!resized && encoded.type === sourceMime && encoded.size > file.size) ||
+    (encoded.type !== sourceMime && keepOriginalOnFormatChange(profile, resized))
+      ? new Blob([data], { type: sourceMime })
+      : encoded;
   const bytesBefore = file.size;
   const bytesAfter = blob.size;
   return {
@@ -93,11 +111,14 @@ async function estimateSampled(
     profile.maxDimension === undefined
       ? SAMPLE_MAX_DIMENSION
       : Math.min(SAMPLE_MAX_DIMENSION, profile.maxDimension);
+  const format = imageSourceFormat(data);
+  const sourceMime = `image/${format}`;
   const sampleBlob = await codec.reencode(
     data,
-    sourceMimeOf(file),
-    buildPlan(file, profile, sampleCap, captured),
+    sourceMime,
+    buildPlan(format, profile, sampleCap, captured),
   );
+  checkOutputFormat(profile, sampleBlob);
 
   const source = captured.dims;
   const bytesBefore = file.size;
@@ -116,11 +137,18 @@ async function estimateSampled(
 
   const sampleDims = computeTargetDimensions(source, sampleCap);
   const targetDims = computeTargetDimensions(source, profile.maxDimension);
-  const bytesAfter = extrapolateByArea(
+  const projected = extrapolateByArea(
     sampleBlob.size,
     sampleDims.width * sampleDims.height,
     targetDims.width * targetDims.height,
   );
+  const resized = targetDims.width !== source.width || targetDims.height !== source.height;
+  const bytesAfter =
+    sampleBlob.type !== sourceMime && keepOriginalOnFormatChange(profile, resized)
+      ? bytesBefore
+      : sampleBlob.type === sourceMime && !resized
+        ? Math.min(bytesBefore, projected)
+        : projected;
   return {
     bytesBefore,
     bytesAfter,
