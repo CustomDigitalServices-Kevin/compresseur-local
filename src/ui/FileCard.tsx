@@ -4,13 +4,14 @@ import type {
   CompressionErrorCode,
   CompressionFamily,
   CompressionLevel,
-  CompressionResult,
+  EstimateOutcome,
 } from "../core/types";
 import { useLocale } from "../i18n/locale-context";
 import type { MessageKey } from "../i18n/messages";
 import { formatBytes, formatGain } from "./format";
 import { CheckIcon, TrashIcon } from "./icons";
 import type { QueueItem } from "./queue-model";
+import { canDownload } from "./queue-model";
 
 interface FileCardProps {
   item: QueueItem;
@@ -48,7 +49,7 @@ function levelDescMessageKey(level: CompressionLevel): MessageKey {
 }
 
 interface LevelCellProps {
-  outcome: CompressionResult | "pending" | "error";
+  outcome: EstimateOutcome | "pending";
 }
 
 function LevelCell({ outcome }: LevelCellProps): ReactElement {
@@ -59,8 +60,12 @@ function LevelCell({ outcome }: LevelCellProps): ReactElement {
     // Safari, so inline styles are banned).
     return <progress className="progress" aria-label={t("estimate.pendingLabel")} />;
   }
-  if (outcome === "error") {
-    return <span className="level-error">{t("estimate.errorCell")}</span>;
+  if ("error" in outcome) {
+    return (
+      <span className="level-error">
+        <span>{t("estimate.errorCell")}</span> {t(errorMessageKey(outcome.error))}
+      </span>
+    );
   }
   const gainClass = outcome.gainPercent > 0 ? "level-gain" : "level-gain level-gain-none";
   return (
@@ -85,9 +90,8 @@ export function FileCard({
 }: FileCardProps): ReactElement {
   const { locale, t } = useLocale();
   const { detected } = item;
-  const selectedOutcome = item.matrix[item.selectedLevel];
-  const canDownload =
-    (item.status === "ready" || item.status === "done") && typeof selectedOutcome !== "string";
+  const selected = item.matrix[item.selectedLevel];
+  const errorCode = selected !== "pending" && "error" in selected ? selected.error : item.errorCode;
 
   const statusText =
     item.status === "estimating"
@@ -123,7 +127,7 @@ export function FileCard({
           <button
             type="button"
             className="btn-download"
-            disabled={!canDownload}
+            disabled={!canDownload(item)}
             onClick={() => {
               onDownload(item);
             }}
@@ -170,8 +174,8 @@ export function FileCard({
         </fieldset>
       )}
 
-      {item.status === "error" && item.errorCode !== null && (
-        <p className="card-error">{t(errorMessageKey(item.errorCode))}</p>
+      {item.status === "error" && errorCode !== null && (
+        <p className="card-error">{t(errorMessageKey(errorCode))}</p>
       )}
 
       <p
