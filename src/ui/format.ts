@@ -26,10 +26,18 @@ export function formatBytes(bytes: number, locale: Locale): string {
   return `${formatted} ${unit}`;
 }
 
-/** Savings percentage label ("-42 %" in French, "-42%" in English, never negative savings). */
+/** Display the size change, with a plus sign for larger conversions. */
 export function formatGain(gainPercent: number, locale: Locale): string {
-  const rounded = Math.max(0, Math.round(gainPercent));
+  const rounded = Math.round(gainPercent);
   const suffix = locale === "fr" ? " %" : "%";
+  if (gainPercent < 0) {
+    const growth = -gainPercent;
+    const value =
+      growth < 1
+        ? growth.toLocaleString(locale, { maximumSignificantDigits: 2 })
+        : String(Math.round(growth));
+    return `+${value}${suffix}`;
+  }
   return rounded === 0 ? `0${suffix}` : `-${String(rounded)}${suffix}`;
 }
 
