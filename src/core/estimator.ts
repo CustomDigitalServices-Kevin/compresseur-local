@@ -3,8 +3,9 @@ import type {
   CompressionProfile,
   CompressionResult,
   EstimateMatrix,
+  EstimateOutcome,
 } from "./types";
-import { COMPRESSION_LEVELS } from "./types";
+import { COMPRESSION_LEVELS, errorCodeOf } from "./types";
 import { PROFILES } from "./profiles";
 import type { WorkerBridge } from "./worker-bridge";
 
@@ -28,7 +29,7 @@ export type EstimateRunner = (input: EstimateRunInput) => Promise<CompressionRes
 export interface EstimateOptions {
   run: EstimateRunner;
   /** Called once per level as soon as that level resolves (progressive UI). */
-  onLevelDone?: (level: CompressionLevel, outcome: CompressionResult | "error") => void;
+  onLevelDone?: (level: CompressionLevel, outcome: EstimateOutcome) => void;
   /** Overridable so tests can force the sampling path on small fixtures. */
   sampleThreshold?: number;
 }
@@ -40,7 +41,7 @@ export function createInitialMatrix(): EstimateMatrix {
 /**
  * Estimates the gain for all three levels, resolving each independently and
  * reporting it through onLevelDone the moment it lands. A level that fails
- * becomes "error" in the matrix instead of rejecting the whole run, so one bad
+ * retains its error code in the matrix without rejecting the run, so one bad
  * level never hides the other two.
  */
 export async function estimateAll(file: File, options: EstimateOptions): Promise<EstimateMatrix> {
@@ -58,9 +59,10 @@ export async function estimateAll(file: File, options: EstimateOptions): Promise
         });
         matrix[level] = result;
         options.onLevelDone?.(level, result);
-      } catch {
-        matrix[level] = "error";
-        options.onLevelDone?.(level, "error");
+      } catch (error) {
+        const failure = { error: errorCodeOf(error) };
+        matrix[level] = failure;
+        options.onLevelDone?.(level, failure);
       }
     }),
   );
