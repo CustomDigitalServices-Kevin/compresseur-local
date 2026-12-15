@@ -23,8 +23,10 @@ describe("formatGain", () => {
     expect(formatGain(42.4, "en")).toBe("-42%");
   });
 
-  it("never renders a negative saving", () => {
-    expect(formatGain(-5, "en")).toBe("0%");
+  it("shows size increases with a plus sign in both locales", () => {
+    expect(formatGain(-5, "en")).toBe("+5%");
+    expect(formatGain(-5, "fr")).toBe("+5 %");
+    expect(formatGain(-0.2, "fr")).toBe("+0,2 %");
     expect(formatGain(0.2, "en")).toBe("0%");
   });
 });
